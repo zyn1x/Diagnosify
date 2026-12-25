@@ -1,0 +1,81 @@
+x-python: &python
+  image: diagnosify-local
+  build: {context: ., dockerfile: infrastructure/Dockerfile}
+x-app: &app
+  <<: *python
+  environment:
+    DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?run python scripts/init_env.py}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run python scripts/init_env.py}
+    DB_HOST: db
+    REDIS_URL: redis://redis:6379/0
+    GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    GEMINI_MODEL: ${GEMINI_MODEL:-}
+    ENABLE_MEDLINE: ${ENABLE_MEDLINE:-0}
+    ML_URL: http://ml:8001
+  volumes: [private:/app/private]
+  depends_on:
+    db: {condition: service_healthy}
+    redis: {condition: service_healthy}
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: diagnosify
+      POSTGRES_USER: diagnosify
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./infrastructure/init.sql:/docker-entrypoint-initdb.d/vector.sql:ro
+    healthcheck:
+      test: ["CMD","pg_isready","-U","diagnosify"]
+      interval: 5s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    volumes: [broker:/data]
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 5s
+  ml:
+    <<: *python
+    volumes: ["./artifacts/serving:/models:ro"]
+    command: uvicorn ml_service.main:app --host 0.0.0.0 --port 8001 --no-access-log
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request as u; u.urlopen('http://localhost:8001/health')"]
+      interval: 10s
+  backend:
+    <<: *app
+    command: sh -c "python backend/manage.py migrate --noinput && python backend/manage.py seed && python backend/manage.py runserver 0.0.0.0:8000 --noreload --insecure"
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request as u; u.urlopen('http://localhost:8000/api/v1/health/')"]
+      interval: 5s
+      retries: 20
+  worker:
+    <<: *app
+    mem_limit: 1g
+    command: celery -A config worker -c 1 -l WARNING
+    healthcheck:
+      test: ["CMD-SHELL","celery -A config inspect ping -d celery@$$HOSTNAME"]
+      interval: 30s
+      timeout: 10s
+  frontend:
+    build: ./frontend
+    ports: ["127.0.0.1:5173:5173"]
+    environment: {API_TARGET: "http://backend:8000"}
+    depends_on:
+      backend: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:5173').then(r=>process.exit(!r.ok?1:0))"]
+      interval: 15s
+  mlflow:
+    profiles: ["tracking"]
+    image: ghcr.io/mlflow/mlflow:v3.19.0
+    ports: ["127.0.0.1:5000:5000"]
+    volumes: ["./artifacts:/tracking"]
+    command: mlflow server --host 0.0.0.0 --backend-store-uri sqlite:////tracking/tracking.db
+    environment: {MLFLOW_DISABLE_TELEMETRY: "true"}
+volumes:
+  database:
+  broker:
+  private:
+

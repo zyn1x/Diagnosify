@@ -1,0 +1,9 @@
+**
+!uv.lock
+!pyproject.toml
+!backend/
+!backend/**/*.py
+!ml_service/
+!ml_service/**/*.py
+!infrastructure/
+!infrastructure/*.sql

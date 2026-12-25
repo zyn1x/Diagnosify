@@ -1,0 +1,35 @@
+[project]
+name="diagnosify"
+version="0.1.0"
+requires-python=">=3.13,<3.14"
+dependencies=[
+    "django>=5.2,<5.3",
+    "djangorestframework>=3.16",
+    "drf-spectacular",
+    "celery[redis]>=5.5",
+    "psycopg[binary]",
+    "pgvector",
+    "httpx",
+    "fastapi>=0.115",
+    "uvicorn",
+    "pydantic>=2",
+    "python-dotenv",
+    "pymupdf>=2.3",
+    "opencv-python-headless>=5.1.0.95",
+    "pytesseract>=0.3.13",
+    "pillow>=13.0.0",
+    "langchain-core>=1.9.6",
+    "langchain-text-splitters>=1.2.0",
+]
+
+[dependency-groups]
+dev=["pytest","pytest-django","pytest-cov","factory-boy","hypothesis","ruff"]
+training=["pandas","scikit-learn>=1.6","xgboost","catboost","optuna","shap","mlflow","joblib"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE="config.settings"
+pythonpath=["backend","."]
+testpaths=["tests"]
+
+[tool.ruff]
+exclude=["migrations"]
